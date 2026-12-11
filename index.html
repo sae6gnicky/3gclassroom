@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>우리 반 3D 가상 교실</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body, html {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      font-family: 'Pretendard', 'Malgun Gothic', sans-serif; background: #1e2229;
+    }
+    #canvas-container { width: 100%; height: 100%; position: relative; }
+
+    /* 좌측 상단 타이틀 */
+    .title-overlay {
+      position: absolute; top: 20px; left: 24px; z-index: 15; pointer-events: none;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.75);
+    }
+    .title-overlay h1 {
+      margin: 0; font-size: 25px; font-weight: 800; color: #fff; letter-spacing: -0.5px;
+    }
+    .title-overlay p {
+      margin: 4px 0 0; font-size: 13px; color: #f1f3f5; font-weight: 500;
+    }
+
+    /* 우측 상단 컨트롤 버튼 바 */
+    .top-right-controls {
+      position: absolute; top: 20px; right: 24px; z-index: 15;
+      display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end;
+    }
+    .hud-btn {
+      background: rgba(24, 27, 32, 0.84); color: #f8f9fa;
+      border: 1px solid rgba(255, 255, 255, 0.24); backdrop-filter: blur(8px);
+      padding: 8px 14px; border-radius: 8px; font-size: 13px; font-weight: 600;
+      cursor: pointer; transition: all 0.15s ease;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    }
+    .hud-btn:hover { background: rgba(55, 62, 74, 0.95); border-color: #ffd43b; color: #ffd43b; }
+    .hud-btn.active { background: #fcc419; color: #1a1b1e; border-color: #fcc419; font-weight: 700; }
+
+    /* 좌측 '교실 안의 물건' 인덱스 패널 */
+    .sidebar-panel {
+      position: absolute; top: 88px; left: 24px; width: 255px; max-height: calc(100vh - 150px);
+      background: rgba(22, 25, 30, 0.86); backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 12px;
+      color: #f1f3f5; z-index: 15; display: flex; flex-direction: column;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.45); overflow: hidden;
+      transition: transform 0.25s ease, opacity 0.25s ease;
+    }
+    .sidebar-panel.collapsed { transform: translateX(-290px); opacity: 0; pointer-events: none; }
+    .sidebar-header {
+      padding: 14px 16px; font-size: 15px; font-weight: 700;
+      border-bottom: 1px solid rgba(255,255,255,0.12); color: #fff;
+    }
+    .sidebar-scroll { overflow-y: auto; padding: 8px 0; }
+    .sidebar-group-title {
+      padding: 10px 16px 4px; font-size: 11px; font-weight: 700; color: #adb5bd;
+    }
+    .sidebar-item {
+      padding: 9px 16px; display: flex; justify-content: space-between; align-items: center;
+      font-size: 13.5px; color: #e9ecef; cursor: pointer; transition: background 0.12s;
+    }
+    .sidebar-item:hover { background: rgba(255, 212, 59, 0.18); color: #ffd43b; }
+    .sidebar-item span.sub { font-size: 11px; color: #868e96; }
+
+    /* 3D 공간 위 플로팅 이름표 */
+    #labels-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 8; }
+    .floating-label {
+      position: absolute; transform: translate(-50%, -100%);
+      background: rgba(20, 23, 28, 0.82); color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.4); backdrop-filter: blur(4px);
+      padding: 4px 11px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      white-space: nowrap; pointer-events: auto; cursor: pointer;
+      box-shadow: 0 3px 10px rgba(0,0,0,0.4);
+      transition: transform 0.15s, background 0.15s;
+    }
+    .floating-label:hover {
+      background: #fcc419; color: #111; border-color: #fff;
+      transform: translate(-50%, -105%) scale(1.06); z-index: 12;
+    }
+
+    /* 하단 조작 가이드 바 */
+    .bottom-guide {
+      position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: rgba(22, 25, 30, 0.82); backdrop-filter: blur(8px);
+      border: 1px solid rgba(255,255,255,0.2); color: #e9ecef;
+      padding: 8px 20px; border-radius: 999px; font-size: 12.5px; z-index: 15;
+      white-space: nowrap; box-shadow: 0 4px 16px rgba(0,0,0,0.35);
+    }
+
+    /* 팝업 모달 */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(0,0,0,0.75); backdrop-filter: blur(5px);
+      display: none; align-items: center; justify-content: center; z-index: 100; padding: 20px;
+    }
+    .modal-backdrop.active { display: flex; }
+    .modal-card {
+      background: #1f2329; color: #f8f9fa; border: 1px solid rgba(255,255,255,0.22);
+      border-radius: 16px; max-width: 860px; width: 100%; padding: 24px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.6); position: relative; text-align: center;
+      animation: popIn 0.2s ease-out;
+    }
+    @keyframes popIn { from { transform: scale(0.94); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+    .modal-title { font-size: 20px; font-weight: 700; margin: 0 0 6px; color: #ffd43b; }
+    .modal-desc { font-size: 13.5px; color: #adb5bd; margin: 0 0 16px; }
+    .modal-close {
+      position: absolute; top: 18px; right: 20px; background: rgba(255,255,255,0.12);
+      color: #fff; border: none; width: 34px; height: 34px; border-radius: 50%;
+      font-size: 16px; cursor: pointer;
+    }
+    .modal-close:hover { background: #fa5252; }
+    .modal-media {
+      max-width: 100%; max-height: 60vh; border-radius: 10px;
+      border: 1px solid rgba(255,255,255,0.18); object-fit: contain; background: #14171a;
+    }
+    .modal-actions { margin-top: 16px; display: flex; justify-content: center; gap: 12px; align-items: center; }
+    .action-btn {
+      background: #339af0; color: #fff; border: none; padding: 10px 20px;
+      border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 14px;
+    }
+    .action-btn:disabled { background: #495057; color: #868e96; cursor: not-allowed; }
+    .action-btn.highlight { background: #fcc419; color: #111; }
+  </style>
+</head>
+<body>
+
+<div id="canvas-container">
+  <div class="title-overlay">
+    <h1>우리 반 3D 교실</h1>
+    <p>서울은명초등학교 · 3학년 교실 디지털 미니룸</p>
+  </div>
+
+  <div class="top-right-controls">
+    <button class="hud-btn" onclick="toggleSidebar()">목록</button>
+    <button class="hud-btn" id="btnLight" onclick="toggleLighting()">낮 · 형광등</button>
+    <button class="hud-btn" id="btnEyeLevel" onclick="toggleEyeLevel()">앉은 눈높이</button>
+    <button class="hud-btn active" id="btnLabels" onclick="toggleLabels()">이름표</button>
+    <button class="hud-btn" onclick="resetCamera()">처음 자리</button>
+  </div>
+
+  <aside class="sidebar-panel" id="sidebarPanel">
+    <div class="sidebar-header">교실 안의 물건</div>
+    <div class="sidebar-scroll" id="sidebarList"></div>
+  </aside>
+
+  <div id="labels-layer"></div>
+
+  <div class="bottom-guide">
+    드래그로 둘러보기 · W A S D / 방향키로 걷기 · 휠로 앞뒤 · 물건이나 이름표를 누르면 확대
+  </div>
+</div>
+
+<!-- 팝업 모달 -->
+<div class="modal-backdrop" id="modalBackdrop" onclick="closeModalOnBg(event)">
+  <div class="modal-card">
+    <button class="modal-close" onclick="closeModal()">✕</button>
+    <h3 class="modal-title" id="modalTitle">제목</h3>
+    <p class="modal-desc" id="modalDesc"></p>
+    <div id="modalBody"></div>
+    <div class="modal-actions" id="modalActions"></div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+<script>
+  // ==========================================
+  // 0. 우클릭 및 개발자 도구 단축키 차단
+  // ==========================================
+  document.addEventListener('contextmenu', e => e.preventDefault());
+  document.addEventListener('keydown', e => {
+    if (
+      e.key === 'F12' ||
+      (e.ctrlKey && e.shiftKey && ['I', 'J', 'C'].includes(e.key.toUpperCase())) ||
+      (e.ctrlKey && ['U', 'S'].includes(e.key.toUpperCase()))
+    ) {
+      e.preventDefault();
+    }
+    if (currentModalType === 'books') {
+      if (e.key === 'ArrowLeft') changeBookPage(-1);
+      if (e.key === 'ArrowRight') changeBookPage(1);
+    }
+  });
+
+  // ==========================================
+  // 1. GitHub 리포지토리(sae6gnicky/3gclassroom) 루트 경로 & 대문자 확장자 매칭
+  // ==========================================
+  const ASSETS = {
+    textures: {
+      frontWall: './front.JPG',     // 교실 앞
+      backWall: './back.JPG',       // 교실 뒤
+      sideWall: './side.JPG',       // 복도쪽 교실 옆
+      hallway: './hallway.JPG',     // 복도 신발장·우산꽂이
+      timetable: './timetable.JPG', // 시간표
+      divotFront: './divot_1.JPG',  // 디벗함
+      bookCover: './book_1.JPG'     // 책상 위 국어 3-1 책
+    },
+    timetable: './timetable.JPG',
+    divotSteps: [
+      { label: '1단계 · 닫힌 디벗 충전함', desc: '교실 앞 오른쪽에 놓인 동대씨엔씨 스마트기기 충전 보관함입니다.', img: './divot_1.JPG', btnText: '🔓 디벗함 문 열기' },
+      { label: '2단계 · 열린 디벗 충전함', desc: '1번부터 30번까지 번호별로 디벗이 정렬되어 충전되고 있습니다.', img: './divot_2.JPG', btnText: '📱 디벗 꺼내서 확인하기' },
+      { label: '3단계 · 디벗 충전 및 번호 확인', desc: '자기 번호에 맞는 충전 케이블을 꽂아 정리합니다.', img: './divot_3.JPG', btnText: '🔄 문 닫기 (처음으로)' }
+    ],
+    // 업로드하신 book_1.JPG ~ book_10.JPG 10장 전체 자동 연결
+    books: Array.from({ length: 10 }, (_, idx) => ({
+      title: idx === 0 ? '국어 3-1 가 (책상 위 교과서 묶음)' : `우리 반 교과서 살펴보기 (${idx + 1}번째)`,
+      desc: '좌우 버튼 또는 키보드 방향키(◀ ▶)를 눌러 책을 넘겨볼 수 있습니다.',
+      img: `./book_${idx + 1}.JPG`
+    })),
+    teacherVideo: './teacher.mp4'
+  };
+
+  // ==========================================
+  // 2. 원본 사진에서 책걸상·천장을 자동 크롭해 3D 재질로 입히는 로더
+  // cropRect: { x, y, w, h } (0.0 ~ 1.0 비율 좌표)
+  // ==========================================
+  function loadCroppedPhotoMaterial(url, cropRect, fallbackCanvasFn, options = {}) {
+    const mat = new THREE.MeshStandardMaterial({
+      map: fallbackCanvasFn(),
+      roughness: options.roughness ?? 0.58,
+      metalness: options.metalness ?? 0.04
+    });
+
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      const sx = Math.floor(img.width * cropRect.x);
+      const sy = Math.floor(img.height * cropRect.y);
+      const sw = Math.floor(img.width * cropRect.w);
+      const sh = Math.floor(img.height * cropRect.h);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 1024;
+      canvas.height = Math.max(256, Math.round(1024 * (sh / sw)));
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.encoding = THREE.sRGBEncoding;
+      tex.anisotropy = 8;
+      mat.map = tex;
+      mat.needsUpdate = true;
+    };
+    img.src = url;
+    return mat;
+  }
+
+  // 대체용 캔버스 텍스처
+  function makeWoodFloorTex() {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#c49a6c'; ctx.fillRect(0, 0, 512, 512);
+    for (let x = 0; x < 512; x += 48) {
+      ctx.fillStyle = (x / 48) % 2 === 0 ? '#bc8f5f' : '#cca477';
+      ctx.fillRect(x, 0, 46, 512);
+      ctx.fillStyle = 'rgba(80, 45, 15, 0.16)';
+      for (let i = 0; i < 20; i++) ctx.fillRect(x + Math.random() * 44, Math.random() * 512, 1.5, 50);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(7, 8);
+    return t;
+  }
+
+  function makeFallbackFrontTex() {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#8ce99a'; ctx.fillRect(0, 0, 1024, 512);
+    ctx.fillStyle = '#f8f9fa'; ctx.fillRect(160, 120, 704, 240);
+    ctx.fillStyle = '#1b4332'; ctx.fillRect(180, 140, 210, 195);
+    ctx.fillStyle = '#111111'; ctx.fillRect(405, 145, 215, 185);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(635, 140, 210, 195);
+    return new THREE.CanvasTexture(c);
+  }
+
+  function makeFallbackBackTex() {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#fcc419'; ctx.fillRect(0, 0, 1024, 512);
+    ctx.fillStyle = '#8b9491'; ctx.fillRect(180, 110, 664, 195);
+    ctx.fillStyle = '#74c0fc'; ctx.fillRect(180, 315, 664, 197);
+    return new THREE.CanvasTexture(c);
+  }
+
+  function makeFallbackSideTex() {
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 512;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#f8f9fa'; ctx.fillRect(0, 0, 1024, 512);
+    ctx.fillStyle = '#9c6644';
+    ctx.fillRect(20, 40, 150, 472); ctx.fillRect(854, 40, 150, 472);
+    ctx.fillRect(180, 40, 664, 240);
+    ctx.fillStyle = '#a5d8ff'; ctx.fillRect(195, 55, 634, 210);
+    return new THREE.CanvasTexture(c);
+  }
+
+  function makeFallbackTimetableTex() {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#8b9491'; ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = '#ffd43b'; ctx.fillRect(78, 12, 100, 28);
+    ctx.fillStyle = '#212529'; ctx.font = 'bold 16px Malgun Gothic'; ctx.fillText('시간표', 103, 32);
+    return new THREE.CanvasTexture(c);
+  }
+
+  function makeFallbackDivotTex() {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 340;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#f1f3f5'; ctx.fillRect(0, 0, 256, 340);
+    ctx.fillStyle = '#1a1b1e'; ctx.fillRect(16, 18, 224, 296);
+    return new THREE.CanvasTexture(c);
+  }
+
+  function makeFallbackBookTex() {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 340;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffd43b'; ctx.fillRect(0, 0, 256, 340);
+    ctx.fillStyle = '#1864ab'; ctx.font = 'bold 34px Malgun Gothic'; ctx.fillText('국어 3-1', 55, 110);
+    return new THREE.CanvasTexture(c);
+  }
+
+  // ==========================================
+  // 3. Three.js 씬 · 카메라 · 조명 초기화
+  // ==========================================
+  const container = document.getElementById('canvas-container');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x8ecae6);
+  scene.fog = new THREE.FogExp2(0xdbe4ff, 0.012);
+
+  const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 120);
+  const DEFAULT_CAM_POS = new THREE.Vector3(0, 2.25, 4.9);
+  const DEFAULT_TARGET = new THREE.Vector3(0, 1.35, -3.5);
+  camera.position.copy(DEFAULT_CAM_POS);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.06;
+  container.appendChild(renderer.domElement);
+
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.target.copy(DEFAULT_TARGET);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.07;
+  controls.maxPolarAngle = Math.PI / 2 - 0.02;
+  controls.minDistance = 0.7;
+  controls.maxDistance = 24;
+
+  const hemiLight = new THREE.HemisphereLight(0xffffff, 0xb08968, 0.92);
+  scene.add(hemiLight);
+
+  const sunLight = new THREE.DirectionalLight(0xfff9db, 0.72);
+  sunLight.position.set(-6, 11, 5);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.width = 2048;
+  sunLight.shadow.mapSize.height = 2048;
+  sunLight.shadow.camera.left = -9;
+  sunLight.shadow.camera.right = 9;
+  sunLight.shadow.camera.top = 9;
+  sunLight.shadow.camera.bottom = -9;
+  scene.add(sunLight);
+
+  // ==========================================
+  // 4. 인터랙티브 오브젝트 & 플로팅 라벨 등록 시스템
+  // ==========================================
+  const interactiveMeshes = [];
+  const labelTargets = [];
+  const labelsLayer = document.getElementById('labels-layer');
+  const sidebarList = document.getElementById('sidebarList');
+
+  function registerSpot({ id, groupName, title, subText, mesh, labelPos, camPos, targetPos, modalType }) {
+    mesh.userData = { interactive: true, modalType, title, camPos, targetPos };
+    interactiveMeshes.push(mesh);
+
+    const el = document.createElement('div');
+    el.className = 'floating-label';
+    el.textContent = title;
+    el.onclick = (e) => {
+      e.stopPropagation();
+      flyToAndOpen(camPos, targetPos, modalType);
+    };
+    labelsLayer.appendChild(el);
+
+    labelTargets.push({ id, groupName, title, subText, worldPos: labelPos, el, camPos, targetPos, modalType });
+  }
+
+  // ==========================================
+  // 5. 자동 크롭된 실제 사진이 입혀진 3D 교실 공간 구축
+  // ==========================================
+  const ROOM_W = 10.4; // X: -5.2 ~ +5.2
+  const ROOM_D = 12.4; // Z: -6.2 ~ +6.2
+  const WALL_H = 3.35;
+
+  // 바닥 (우드 마루)
+  const floor = new THREE.Mesh(
+    new THREE.BoxGeometry(ROOM_W + 3.4, 0.2, ROOM_D),
+    new THREE.MeshStandardMaterial({ map: makeWoodFloorTex(), roughness: 0.65 })
+  );
+  floor.position.set(1.5, -0.1, 0);
+  floor.receiveShadow = true;
+  scene.add(floor);
+
+  // 천장 & LED 형광등 6개
+  const ceiling = new THREE.Mesh(
+    new THREE.BoxGeometry(ROOM_W + 3.4, 0.15, ROOM_D),
+    new THREE.MeshStandardMaterial({ color: 0xe9ecef, roughness: 0.9 })
+  );
+  ceiling.position.set(1.5, WALL_H + 0.07, 0);
+  scene.add(ceiling);
+
+  [-2.6, 2.6].forEach(lx => {
+    [-3.4, 0, 3.4].forEach(lz => {
+      const lamp = new THREE.Mesh(
+        new THREE.BoxGeometry(0.45, 0.05, 1.35),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      lamp.position.set(lx, WALL_H - 0.02, lz);
+      scene.add(lamp);
+    });
+  });
+
+  // [1] 교실 앞벽 (Z = -6.2): front.JPG에서 천장(상단 21%)과 책걸상(하단 48%)을 잘라낸 순수 칠판·벽면 영역만 크롭!
+  const frontWallMat = loadCroppedPhotoMaterial(
+    ASSETS.textures.frontWall,
+    { x: 0.18, y: 0.21, w: 0.64, h: 0.31 },
+    makeFallbackFrontTex,
+    { roughness: 0.65 }
+  );
+  const frontWall = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, WALL_H, 0.2), frontWallMat);
+  frontWall.position.set(0, WALL_H / 2, -ROOM_D / 2);
+  frontWall.receiveShadow = true;
+  scene.add(frontWall);
+
+  // 교탁 (좌측 앞)
+  const teacherDesk = new THREE.Mesh(
+    new THREE.BoxGeometry(1.75, 0.78, 0.85),
+    new THREE.MeshStandardMaterial({ color: 0x6f5e4c, roughness: 0.6 })
+  );
+  teacherDesk.position.set(-3.6, 0.39, -4.75);
+  teacherDesk.castShadow = true;
+  scene.add(teacherDesk);
+
+  // ★ 인터랙션 1: 교실 앞 오른쪽 디벗 충전함 (divot_1.JPG 정면 본체 영역 크롭)
+  const divotFrontMat = loadCroppedPhotoMaterial(
+    ASSETS.textures.divotFront,
+    { x: 0.20, y: 0.16, w: 0.40, h: 0.72 },
+    makeFallbackDivotTex,
+    { roughness: 0.4 }
+  );
+  const divotSideMat = new THREE.MeshStandardMaterial({ color: 0xf1f3f5, roughness: 0.5 });
+  const divotMaterials = [divotSideMat, divotSideMat, divotSideMat, divotSideMat, divotFrontMat, divotSideMat];
+
+  const divotMesh = new THREE.Mesh(new THREE.BoxGeometry(0.88, 1.2, 0.66), divotMaterials);
+  divotMesh.position.set(3.95, 0.6, -5.42);
+  divotMesh.castShadow = true;
+  scene.add(divotMesh);
+
+  registerSpot({
+    id: 'divot',
+    groupName: '교실 앞쪽',
+    title: '디벗 충전함',
+    subText: '열어서 확인하기',
+    mesh: divotMesh,
+    labelPos: new THREE.Vector3(3.95, 1.45, -5.42),
+    camPos: new THREE.Vector3(3.55, 1.45, -3.4),
+    targetPos: new THREE.Vector3(3.95, 0.75, -5.42),
+    modalType: 'divot'
+  });
+
+  // 디벗함 옆 공기청정기
+  const purifier = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.24, 0.24, 1.18, 20),
+    new THREE.MeshStandardMaterial({ color: 0xffffff })
+  );
+  purifier.position.set(4.68, 0.59, -5.42);
+  scene.add(purifier);
+
+  // [2] 교실 뒷벽 (Z = +6.2): back.JPG에서 천장(상단 33%)과 책걸상(하단 28%)을 잘라낸 게시판·사물함·연두책장 영역만 크롭!
+  const backWallMat = loadCroppedPhotoMaterial(
+    ASSETS.textures.backWall,
+    { x: 0.12, y: 0.33, w: 0.76, h: 0.39 },
+    makeFallbackBackTex,
+    { roughness: 0.65 }
+  );
+  const backWall = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W, WALL_H, 0.2), backWallMat);
+  backWall.position.set(0, WALL_H / 2, ROOM_D / 2);
+  scene.add(backWall);
+
+  // ★ 인터랙션 2: 뒷게시판 제일 왼쪽 시간표 패널 (timetable.JPG 크롭)
+  const timetableMat = loadCroppedPhotoMaterial(
+    ASSETS.textures.timetable,
+    { x: 0.14, y: 0.08, w: 0.62, h: 0.85 },
+    makeFallbackTimetableTex,
+    { roughness: 0.5 }
+  );
+  const timetableMesh = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.15, 0.08), timetableMat);
+  timetableMesh.position.set(2.15, 1.85, ROOM_D / 2 - 0.14);
+  scene.add(timetableMesh);
+
+  registerSpot({
+    id: 'timetable',
+    groupName: '교실 뒤쪽',
+    title: '우리 반 시간표',
+    subText: '크게 확대 보기',
+    mesh: timetableMesh,
+    labelPos: new THREE.Vector3(2.15, 2.55, ROOM_D / 2 - 0.2),
+    camPos: new THREE.Vector3(2.15, 1.85, 3.6),
+    targetPos: new THREE.Vector3(2.15, 1.85, 6.0),
+    modalType: 'timetable'
+  });
+
+  // [3] 좌측 창가 벽 (X = -5.2)
+  const leftWall = new THREE.Mesh(
+    new THREE.BoxGeometry(0.2, WALL_H, ROOM_D),
+    new THREE.MeshStandardMaterial({ color: 0xf1f3f5 })
+  );
+  leftWall.position.set(-ROOM_W / 2, WALL_H / 2, 0);
+  scene.add(leftWall);
+
+  const blindPanel = new THREE.Mesh(
+    new THREE.BoxGeometry(0.08, 1.85, 9.8),
+    new THREE.MeshStandardMaterial({ color: 0xfff3bf })
+  );
+  blindPanel.position.set(-ROOM_W / 2 + 0.14, 2.05, 0);
+  scene.add(blindPanel);
+
+  // [4] 우측 복도 쪽 벽 (X = +5.2): side.JPG에서 책걸상(하단 32%)과 천장(상단 18%)을 잘라낸 원목 문·창문·책장 영역 크롭!
+  const sideWallMat = loadCroppedPhotoMaterial(
+    ASSETS.textures.sideWall,
+    { x: 0.0, y: 0.18, w: 1.0, h: 0.50 },
+    makeFallbackSideTex,
+    { roughness: 0.65 }
+  );
+  const sideWall = new THREE.Mesh(new THREE.BoxGeometry(0.18, WALL_H, ROOM_D), sideWallMat);
+  sideWall.position.set(ROOM_W / 2, WALL_H / 2, 0);
+  scene.add(sideWall);
+
+  // [5] 복도 공간 (X = +5.5 ~ +8.2): hallway.JPG에서 초록 신발장과 우산꽂이 영역만 크롭!
+  const hallwayPhotoMat = loadCroppedPhotoMaterial(
+    ASSETS.textures.hallway,
+    { x: 0.05, y: 0.45, w: 0.88, h: 0.36 },
+    () => {
+      const c = document.createElement('canvas'); c.width = 512; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#94d82d'; ctx.fillRect(0, 0, 512, 256);
+      return new THREE.CanvasTexture(c);
+    }
+  );
+  const shoeRack = new THREE.Mesh(new THREE.BoxGeometry(0.48, 1.12, 5.2), hallwayPhotoMat);
+  shoeRack.position.set(ROOM_W / 2 + 0.38, 0.56, 0.2);
+  shoeRack.castShadow = true;
+  scene.add(shoeRack);
+
+  // ==========================================
+  // 6. 학생 책상·의자 22개 (5열 4행 + 1·2열 5행) & 실제 책 표지 교과서 뭉치
+  // ==========================================
+  const deskCols = [-3.7, -1.95, -0.2, 1.55, 3.3]; // 1열 ~ 5열
+  const deskRows = [-3.1, -1.45, 0.2, 1.85, 3.5];  // 1행 ~ 5행
+
+  deskCols.forEach((x, cIdx) => {
+    const maxRows = (cIdx === 0 || cIdx === 1) ? 5 : 4; // 총 22개
+
+    for (let rIdx = 0; rIdx < maxRows; rIdx++) {
+      const z = deskRows[rIdx];
+      const deskGroup = new THREE.Group();
+
+      const top = new THREE.Mesh(
+        new THREE.BoxGeometry(1.06, 0.055, 0.74),
+        new THREE.MeshStandardMaterial({ color: 0xe6ccb2, roughness: 0.55 })
+      );
+      top.position.y = 0.68;
+      top.castShadow = true;
+      top.receiveShadow = true;
+      deskGroup.add(top);
+
+      const groove = new THREE.Mesh(
+        new THREE.BoxGeometry(0.75, 0.015, 0.05),
+        new THREE.MeshStandardMaterial({ color: 0x212529 })
+      );
+      groove.position.set(0, 0.71, -0.3);
+      deskGroup.add(groove);
+
+      const legMat = new THREE.MeshStandardMaterial({ color: 0xadb5bd, metalness: 0.3, roughness: 0.4 });
+      [[-0.44, -0.26], [0.44, -0.26], [-0.44, 0.26], [0.44, 0.26]].forEach(([lx, lz]) => {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.68), legMat);
+        leg.position.set(lx, 0.34, lz);
+        deskGroup.add(leg);
+      });
+
+      const chairMat = new THREE.MeshStandardMaterial({ color: 0x1d3557, roughness: 0.5 });
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.05, 0.46), chairMat);
+      seat.position.set(0, 0.42, 0.48);
+      seat.castShadow = true;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.34, 0.05), chairMat);
+      back.position.set(0, 0.66, 0.69);
+      back.castShadow = true;
+      deskGroup.add(seat, back);
+
+      deskGroup.position.set(x, 0, z);
+      scene.add(deskGroup);
+
+      // ★ 인터랙션 3: 2열 2행 책상 위 교과서 뭉치 (book_1.JPG 표지 영역 크롭 적용)
+      if (cIdx === 1 && rIdx === 1) {
+        const bookGroup = new THREE.Group();
+        const bookColors = [0xffd43b, 0x74c0fc, 0x63e6be, 0xff8787, 0xffe066];
+        const topCoverMat = loadCroppedPhotoMaterial(
+          ASSETS.textures.bookCover,
+          { x: 0.28, y: 0.35, w: 0.38, h: 0.38 },
+          makeFallbackBookTex,
+          { roughness: 0.45 }
+        );
+
+        bookColors.forEach((col, bIdx) => {
+          const isTop = (bIdx === bookColors.length - 1);
+          const book = new THREE.Mesh(
+            new THREE.BoxGeometry(0.4, 0.032, 0.52),
+            isTop ? topCoverMat : new THREE.MeshStandardMaterial({ color: col, roughness: 0.5 })
+          );
+          book.position.y = 0.725 + bIdx * 0.033;
+          book.rotation.y = (bIdx % 2 === 0 ? 0.07 : -0.05);
+          book.castShadow = true;
+          bookGroup.add(book);
+
+          if (isTop) {
+            registerSpot({
+              id: 'books',
+              groupName: '학생 책상',
+              title: '책상 위 교과서',
+              subText: '10권 펼쳐보기',
+              mesh: book,
+              labelPos: new THREE.Vector3(x, 1.15, z),
+              camPos: new THREE.Vector3(x + 0.35, 1.5, z + 1.05),
+              targetPos: new THREE.Vector3(x, 0.8, z),
+              modalType: 'books'
+            });
+          }
+        });
+
+        bookGroup.position.set(x, 0, z);
+        scene.add(bookGroup);
+      }
+    }
+  });
+
+  // ==========================================
+  // 7. 선생님 캐릭터 & 돌아다니는 학생 캐릭터
+  // ==========================================
+  function createCharacter(shirtColor, hairColor, isTeacher = false) {
+    const char = new THREE.Group();
+    const s = isTeacher ? 1.24 : 0.88;
+
+    const body = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.19 * s, 0.24 * s, 0.62 * s, 18),
+      new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.6 })
+    );
+    body.position.y = 0.43 * s;
+    body.castShadow = true;
+
+    const head = new THREE.Mesh(
+      new THREE.SphereGeometry(0.22 * s, 20, 20),
+      new THREE.MeshStandardMaterial({ color: 0xffd8be, roughness: 0.5 })
+    );
+    head.position.y = 0.91 * s;
+    head.castShadow = true;
+
+    const hair = new THREE.Mesh(
+      new THREE.SphereGeometry(0.23 * s, 20, 20, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new THREE.MeshStandardMaterial({ color: hairColor })
+    );
+    hair.position.y = 0.94 * s;
+
+    char.add(body, head, hair);
+    return char;
+  }
+
+  // ★ 인터랙션 4: 선생님 캐릭터
+  const teacherChar = createCharacter(0xff6b6b, 0x3d2c2e, true);
+  teacherChar.position.set(-2.2, 0, -4.65);
+  scene.add(teacherChar);
+
+  registerSpot({
+    id: 'teacher',
+    groupName: '교실 앞쪽',
+    title: '담임 선생님',
+    subText: '인사 영상 재생',
+    mesh: teacherChar.children[0],
+    labelPos: new THREE.Vector3(-2.2, 1.65, -4.65),
+    camPos: new THREE.Vector3(-2.2, 1.55, -2.5),
+    targetPos: new THREE.Vector3(-2.2, 1.0, -4.65),
+    modalType: 'teacher'
+  });
+
+  // 돌아다니는 학생 6명
+  const students = [];
+  const studentColors = [0x4dabf7, 0xff922b, 0x51cf66, 0xcc5de8, 0xfcc419, 0x20c997];
+  const waypoints = [
+    new THREE.Vector3(-2.82, 0, -2.2),
+    new THREE.Vector3(-1.07, 0, -2.2),
+    new THREE.Vector3(0.67, 0, -2.2),
+    new THREE.Vector3(2.42, 0, -2.2),
+    new THREE.Vector3(2.42, 0, 3.4),
+    new THREE.Vector3(0.67, 0, 3.4),
+    new THREE.Vector3(-1.07, 0, 4.75),
+    new THREE.Vector3(1.55, 0, 4.75)
+  ];
+
+  studentColors.forEach((color, idx) => {
+    const st = createCharacter(color, 0x212529, false);
+    st.position.copy(waypoints[idx % waypoints.length]);
+    scene.add(st);
+    students.push({
+      mesh: st,
+      target: waypoints[(idx + 2) % waypoints.length].clone(),
+      speed: 0.015 + (idx % 3) * 0.004,
+      phase: idx * 1.1
+    });
+  });
+
+  // ==========================================
+  // 8. 좌측 사이드바 목록 및 카메라 제어
+  // ==========================================
+  function buildSidebar() {
+    const groups = {};
+    labelTargets.forEach(item => {
+      if (!groups[item.groupName]) groups[item.groupName] = [];
+      groups[item.groupName].push(item);
+    });
+
+    Object.keys(groups).forEach(gName => {
+      const gTitle = document.createElement('div');
+      gTitle.className = 'sidebar-group-title';
+      gTitle.textContent = gName;
+      sidebarList.appendChild(gTitle);
+
+      groups[gName].forEach(item => {
+        const row = document.createElement('div');
+        row.className = 'sidebar-item';
+        row.innerHTML = `<span>${item.title}</span><span class="sub">${item.subText}</span>`;
+        row.onclick = () => flyToAndOpen(item.camPos, item.targetPos, item.modalType);
+        sidebarList.appendChild(row);
+      });
+    });
+  }
+  buildSidebar();
+
+  let camAnim = null;
+  function flyToAndOpen(camPos, targetPos, modalType) {
+    camAnim = {
+      startCam: camera.position.clone(),
+      endCam: camPos.clone(),
+      startTarget: controls.target.clone(),
+      endTarget: targetPos.clone(),
+      progress: 0,
+      onComplete: () => openModal(modalType)
+    };
+  }
+
+  function toggleSidebar() { document.getElementById('sidebarPanel').classList.toggle('collapsed'); }
+
+  let isEvening = false;
+  function toggleLighting() {
+    isEvening = !isEvening;
+    const btn = document.getElementById('btnLight');
+    if (isEvening) {
+      btn.textContent = '방과 후 · 노을';
+      scene.background = new THREE.Color(0x2b2d42);
+      scene.fog.color.set(0x2b2d42);
+      hemiLight.intensity = 0.45;
+      sunLight.color.set(0xff9e00);
+      sunLight.intensity = 0.95;
+    } else {
+      btn.textContent = '낮 · 형광등';
+      scene.background = new THREE.Color(0x8ecae6);
+      scene.fog.color.set(0xdbe4ff);
+      hemiLight.intensity = 0.92;
+      sunLight.color.set(0xfff9db);
+      sunLight.intensity = 0.72;
+    }
+  }
+
+  let isSeated = false;
+  function toggleEyeLevel() {
+    isSeated = !isSeated;
+    const btn = document.getElementById('btnEyeLevel');
+    if (isSeated) {
+      btn.textContent = '선 눈높이';
+      btn.classList.add('active');
+      camera.position.set(-0.2, 1.15, 0.65);
+      controls.target.set(0, 1.35, -4.5);
+    } else {
+      btn.textContent = '앉은 눈높이';
+      btn.classList.remove('active');
+      camera.position.copy(DEFAULT_CAM_POS);
+      controls.target.copy(DEFAULT_TARGET);
+    }
+  }
+
+  let showLabels = true;
+  function toggleLabels() {
+    showLabels = !showLabels;
+    const btn = document.getElementById('btnLabels');
+    btn.classList.toggle('active', showLabels);
+    labelsLayer.style.display = showLabels ? 'block' : 'none';
+  }
+
+  function resetCamera() {
+    isSeated = false;
+    const btn = document.getElementById('btnEyeLevel');
+    btn.textContent = '앉은 눈높이';
+    btn.classList.remove('active');
+    camAnim = {
+      startCam: camera.position.clone(),
+      endCam: DEFAULT_CAM_POS.clone(),
+      startTarget: controls.target.clone(),
+      endTarget: DEFAULT_TARGET.clone(),
+      progress: 0,
+      onComplete: null
+    };
+  }
+
+  // ==========================================
+  // 9. WASD / 방향키 이동 & 모달 제어
+  // ==========================================
+  const keysPressed = {};
+  window.addEventListener('keydown', e => { keysPressed[e.code] = true; });
+  window.addEventListener('keyup', e => { keysPressed[e.code] = false; });
+
+  function updateWalkMovement() {
+    if (currentModalType) return;
+    const moveSpeed = 0.08;
+    const forward = new THREE.Vector3();
+    camera.getWorldDirection(forward);
+    forward.y = 0; forward.normalize();
+    const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+    const delta = new THREE.Vector3();
+
+    if (keysPressed['KeyW'] || keysPressed['ArrowUp']) delta.add(forward);
+    if (keysPressed['KeyS'] || keysPressed['ArrowDown']) delta.sub(forward);
+    if (keysPressed['KeyD'] || keysPressed['ArrowRight']) delta.add(right);
+    if (keysPressed['KeyA'] || keysPressed['ArrowLeft']) delta.sub(right);
+
+    if (delta.lengthSq() > 0) {
+      delta.normalize().multiplyScalar(moveSpeed);
+      camera.position.add(delta);
+      controls.target.add(delta);
+    }
+  }
+
+  const raycaster = new THREE.Raycaster();
+  const mouse = new THREE.Vector2();
+  let pointerDownPos = { x: 0, y: 0 };
+
+  window.addEventListener('pointerdown', e => { pointerDownPos = { x: e.clientX, y: e.clientY }; });
+  window.addEventListener('pointerup', e => {
+    if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 6) return;
+    mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+    mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(mouse, camera);
+    const hits = raycaster.intersectObjects(interactiveMeshes, false);
+    if (hits.length > 0) {
+      const d = hits[0].object.userData;
+      flyToAndOpen(d.camPos, d.targetPos, d.modalType);
+    }
+  });
+
+  let currentModalType = null;
+  let divotStepIndex = 0;
+  let bookPageIndex = 0;
+
+  function openModal(type) {
+    currentModalType = type;
+    const backdrop = document.getElementById('modalBackdrop');
+    const titleEl = document.getElementById('modalTitle');
+    const descEl = document.getElementById('modalDesc');
+    const bodyEl = document.getElementById('modalBody');
+    const actionsEl = document.getElementById('modalActions');
+
+    bodyEl.innerHTML = ''; actionsEl.innerHTML = ''; descEl.textContent = '';
+
+    if (type === 'timetable') {
+      titleEl.textContent = '우리 반 시간표';
+      descEl.textContent = '뒷게시판 왼쪽에 붙어 있는 1교시~6교시 학급 시간표입니다.';
+      bodyEl.innerHTML = `<img src="${ASSETS.timetable}" class="modal-media" alt="시간표">`;
+    } else if (type === 'divot') {
+      divotStepIndex = 0;
+      renderDivotStep();
+    } else if (type === 'books') {
+      bookPageIndex = 0;
+      renderBookPage();
+    } else if (type === 'teacher') {
+      titleEl.textContent = '담임 선생님의 인사 말씀';
+      descEl.textContent = '우리 반 교실에 오신 것을 환영합니다!';
+      bodyEl.innerHTML = `<video src="${ASSETS.teacherVideo}" class="modal-media" controls autoplay playsinline></video>`;
+    }
+
+    backdrop.classList.add('active');
+  }
+
+  function renderDivotStep() {
+    const step = ASSETS.divotSteps[divotStepIndex];
+    document.getElementById('modalTitle').textContent = step.label;
+    document.getElementById('modalDesc').textContent = step.desc;
+    document.getElementById('modalBody').innerHTML = `<img src="${step.img}" class="modal-media" alt="${step.label}">`;
+    document.getElementById('modalActions').innerHTML = `
+      <button class="action-btn highlight" onclick="nextDivotStep()">${step.btnText}</button>
+    `;
+  }
+
+  function nextDivotStep() {
+    divotStepIndex = (divotStepIndex + 1) % ASSETS.divotSteps.length;
+    renderDivotStep();
+  }
+
+  function renderBookPage() {
+    const total = ASSETS.books.length;
+    const book = ASSETS.books[bookPageIndex];
+    document.getElementById('modalTitle').textContent = `${book.title} (${bookPageIndex + 1} / ${total})`;
+    document.getElementById('modalDesc').textContent = book.desc;
+    document.getElementById('modalBody').innerHTML = `<img src="${book.img}" class="modal-media" alt="${book.title}">`;
+    document.getElementById('modalActions').innerHTML = `
+      <button class="action-btn" onclick="changeBookPage(-1)" ${bookPageIndex === 0 ? 'disabled' : ''}>◀ 이전 책</button>
+      <span style="font-weight:bold; color:#e9ecef;">${bookPageIndex + 1} / ${total}</span>
+      <button class="action-btn" onclick="changeBookPage(1)" ${bookPageIndex === total - 1 ? 'disabled' : ''}>다음 책 ▶</button>
+    `;
+  }
+
+  function changeBookPage(delta) {
+    const next = bookPageIndex + delta;
+    if (next >= 0 && next < ASSETS.books.length) {
+      bookPageIndex = next;
+      renderBookPage();
+    }
+  }
+
+  function closeModal() {
+    document.getElementById('modalBackdrop').classList.remove('active');
+    document.getElementById('modalBody').innerHTML = '';
+    currentModalType = null;
+  }
+
+  function closeModalOnBg(e) { if (e.target.id === 'modalBackdrop') closeModal(); }
+
+  function updateFloatingLabels() {
+    if (!showLabels) return;
+    const halfW = window.innerWidth / 2;
+    const halfH = window.innerHeight / 2;
+
+    labelTargets.forEach(item => {
+      const proj = item.worldPos.clone().project(camera);
+      if (proj.z > 1) { item.el.style.display = 'none'; return; }
+      item.el.style.display = 'block';
+      item.el.style.left = `${(proj.x * halfW) + halfW}px`;
+      item.el.style.top = `${-(proj.y * halfH) + halfH}px`;
+    });
+  }
+
+  const clock = new THREE.Clock();
+  function animate() {
+    requestAnimationFrame(animate);
+    const elapsed = clock.getElapsedTime();
+
+    students.forEach(st => {
+      const dir = new THREE.Vector3().subVectors(st.target, st.mesh.position);
+      dir.y = 0;
+      if (dir.length() < 0.15) {
+        st.target = waypoints[Math.floor(Math.random() * waypoints.length)].clone();
+      } else {
+        dir.normalize();
+        st.mesh.position.addScaledVector(dir, st.speed);
+        st.mesh.lookAt(st.mesh.position.clone().add(dir));
+        st.mesh.position.y = Math.abs(Math.sin(elapsed * 8 + st.phase)) * 0.055;
+      }
+    });
+
+    if (camAnim) {
+      camAnim.progress += 0.045;
+      const t = Math.min(camAnim.progress, 1);
+      const ease = 1 - Math.pow(1 - t, 3);
+      camera.position.lerpVectors(camAnim.startCam, camAnim.endCam, ease);
+      controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, ease);
+      if (t >= 1) {
+        const done = camAnim.onComplete;
+        camAnim = null;
+        if (done) done();
+      }
+    } else {
+      updateWalkMovement();
+    }
+
+    controls.update();
+    updateFloatingLabels();
+    renderer.render(scene, camera);
+  }
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+  animate();
+</script>
+</body>
+</html>
