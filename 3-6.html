@@ -388,5 +388,5 @@ let t0=performance.now();
   if(!seated){if(ok(px+vx,pz))px+=vx;if(ok(px,pz+vz))pz+=vz}}
  eh+=((seated?1.0:1.3)-eh)*Math.min(1,dt*6);C.position.set(px,eh,pz);C.rotation.set(pitch,yaw,0);
  MK.forEach((m,i)=>{m.position.y=m.userData.y+Math.sin(t/300+i)*.05;m.rotation.y=t/500});tick();
- R.render(S,C)})(t0);
+ if($('pop').hidden)R.render(S,C)})(t0);
 </script></body></html>
