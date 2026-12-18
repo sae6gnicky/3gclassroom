@@ -207,6 +207,48 @@
       cursor: wait;
       transform: none;
     }
+
+    .btn-group {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+    }
+
+    .btn-circle {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 34px;
+      height: 34px;
+      padding: 0;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      color: #dbeafe;
+      background: rgba(30, 58, 138, 0.55);
+      border: 1px solid rgba(147, 197, 253, 0.55);
+      border-radius: 999px;
+      cursor: pointer;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.35);
+      transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+    }
+
+    .btn-circle:hover {
+      transform: translateY(-2px);
+      background: rgba(37, 99, 235, 0.85);
+      border-color: rgba(191, 219, 254, 0.9);
+      box-shadow: 0 6px 16px rgba(59, 130, 246, 0.5);
+    }
+
+    .btn-circle:active {
+      transform: translateY(0);
+    }
+
+    .btn-circle:focus-visible {
+      outline: 2px solid #93c5fd;
+      outline-offset: 2px;
+    }
   </style>
 </head>
 <body>
@@ -222,7 +264,11 @@
     <section class="status-window" role="dialog" aria-labelledby="question-1">
       <div class="status-badge">SYSTEM</div>
       <h1 id="question-1" class="status-question">3학년 교실을 보러 출발할까요?</h1>
-      <button id="btn-start-video" class="btn-yes" type="button">네</button>
+      <div class="btn-group">
+        <button id="btn-start-video" class="btn-yes" type="button">네</button>
+        <button id="btn-video-6" class="btn-circle" type="button" aria-label="wayto3g-6 영상 재생">6</button>
+        <button id="btn-video-7" class="btn-circle" type="button" aria-label="wayto3g-7 영상 재생">7</button>
+      </div>
     </section>
   </main>
 
@@ -257,6 +303,8 @@
     const introScene = document.getElementById("intro-scene");
     const bgImage = document.getElementById("bg-image");
     const btnStartVideo = document.getElementById("btn-start-video");
+    const btnVideo6 = document.getElementById("btn-video-6");
+    const btnVideo7 = document.getElementById("btn-video-7");
 
     const videoScene = document.getElementById("video-scene");
     const introVideo = document.getElementById("intro-video");
@@ -276,14 +324,22 @@
       }
     });
 
+    let currentVideoFile = "wayto3g.mp4";
+
     bgImage.src = assetBase + "1211.png";
-    introVideo.src = assetBase + "wayto3g.mp4";
+    introVideo.src = assetBase + currentVideoFile;
 
     introVideo.addEventListener("error", () => {
-      if (!introVideo.dataset.fallbackApplied) {
-        introVideo.dataset.fallbackApplied = "true";
-        introVideo.src = RAW_BASE + "wayto3g.mp4";
+      if (introVideo.dataset.fallbackFor !== currentVideoFile) {
+        introVideo.dataset.fallbackFor = currentVideoFile;
+        introVideo.src = RAW_BASE + currentVideoFile;
         introVideo.load();
+        introVideo.play().catch(() => {
+          introVideo.muted = true;
+          introVideo.play().catch(() => {
+            showAfterVideoDialog();
+          });
+        });
       }
     });
 
@@ -291,7 +347,14 @@
       afterVideoDialog.classList.remove("hidden");
     }
 
-    btnStartVideo.addEventListener("click", () => {
+    function playSelectedVideo(fileName) {
+      currentVideoFile = fileName;
+      const targetSrc = assetBase + fileName;
+      if (introVideo.getAttribute("src") !== targetSrc) {
+        introVideo.src = targetSrc;
+        introVideo.load();
+      }
+
       introScene.classList.add("hidden");
       videoScene.classList.remove("hidden");
       afterVideoDialog.classList.add("hidden");
@@ -306,6 +369,18 @@
           });
         });
       }
+    }
+
+    btnStartVideo.addEventListener("click", () => {
+      playSelectedVideo("wayto3g.mp4");
+    });
+
+    btnVideo6.addEventListener("click", () => {
+      playSelectedVideo("wayto3g-6.mp4");
+    });
+
+    btnVideo7.addEventListener("click", () => {
+      playSelectedVideo("wayto3g-7.mp4");
     });
 
     introVideo.addEventListener("ended", () => {
